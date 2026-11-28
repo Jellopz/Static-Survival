@@ -1,15 +1,31 @@
+
 from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.request import urlopen
+import subprocess
+import json
 
-desktop = Path.home() / "Desktop"
-desktop.mkdir(exist_ok=True)
+# Find the actual Desktop directory on Linux Mint.
+try:
+    DESKTOP = Path(
+        subprocess.check_output(
+            ["xdg-user-dir", "DESKTOP"],
+            text=True
+        ).strip()
+    )
+except (subprocess.CalledProcessError, FileNotFoundError):
+    DESKTOP = Path.home() / "Desktop"
 
-(desktop / "GitHub.txt").write_text(
-    "This project was coded by AI and modeled by a human. Please do not think this project is AI slop as it was just a simple project. Orginal link to source: https://github.com/Jellopz/Static-Survival",
+DESKTOP.mkdir(parents=True, exist_ok=True)
+
+# Create GitHub.txt on the Desktop.
+(DESKTOP / "GitHub.txt").write_text(
+    "This project was coded by AI and modeled by a human. "
+    "Please do not think this project is AI slop as it was just "
+    "a simple project. Original link to source: "
+    "https://github.com/Jellopz/Static-Survival",
     encoding="utf-8"
 )
-
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 
 data = {"objects": [], "players": []}
 
@@ -171,7 +187,7 @@ function drawMap(canvas, player) {
     ctx.fillText("Z", center + 8, size - 8);
 
     // Objects
-    for (const obj of player.nearby) {
+    for (const obj of player.nearby || []) {
         const dx = (obj.x - player.x) * scale;
         const dz = (obj.z - player.z) * scale;
         const x = center + dx;
@@ -236,17 +252,20 @@ function render() {
 
         const info = element("div", "map-info");
         info.appendChild(element("h3", "", "Nearby Objects"));
-        info.appendChild(element("div", "muted",
-            player.nearby.length + " objects within 500 studs"));
 
-        for (const obj of player.nearby) {
-            info.appendChild(element("div", "", 
-                obj.name + " (" + obj.distance.toFixed(1) + " studs)"));
+        const nearby = player.nearby || [];
+
+        info.appendChild(element("div", "muted",
+            nearby.length + " objects within 500 studs"));
+
+        for (const obj of nearby) {
+            info.appendChild(element("div", "",
+                obj.name + " (" + Number(obj.distance).toFixed(1) + " studs)"));
 
             info.appendChild(element("div", "muted",
-                "X: " + obj.x.toFixed(2) +
-                " Y: " + obj.y.toFixed(2) +
-                " Z: " + obj.z.toFixed(2)));
+                "X: " + Number(obj.x).toFixed(2) +
+                " Y: " + Number(obj.y).toFixed(2) +
+                " Z: " + Number(obj.z).toFixed(2)));
         }
 
         drawMap(canvas, player);
@@ -275,13 +294,16 @@ function render() {
     for (const obj of latestData.objects) {
         const entry = element("div", "entry");
         const left = element("div");
+
         left.appendChild(element("div", "name",
             obj.name + " [" + obj.class + "]"));
+
         left.appendChild(element("div", "path", obj.path));
 
         entry.appendChild(left);
         entry.appendChild(element("div", "coords",
             obj.position || "No position"));
+
         objects.appendChild(entry);
     }
 }
@@ -309,13 +331,15 @@ update();
 </html>
 """
 
+
 class Handler(BaseHTTPRequestHandler):
+
     def do_GET(self):
         if self.path == "/data":
-            content = json.dumps(data).encode()
+            content = json.dumps(data).encode("utf-8")
             content_type = "application/json"
         else:
-            content = HTML.encode()
+            content = HTML.encode("utf-8")
             content_type = "text/html; charset=utf-8"
 
         self.send_response(200)
@@ -327,15 +351,66 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global data
 
-        length = int(self.headers.get("Content-Length", 0))
-        data = json.loads(self.rfile.read(length))
+        try:
+            length = int(self.headers.get("Content-Length", 0))
 
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"OK")
+            if length < 0 or length > 5_000_000:
+                raise ValueError("Invalid request size")
+
+            body = self.rfile.read(length)
+            payload = json.loads(body)
+
+            if not isinstance(payload, dict):
+                raise ValueError("Expected JSON object")
+
+            if self.path == "/hijack":
+                player_name = str(payload.get("playerName", "Unknown"))[:32]
+                user_id = str(payload.get("userId", "Unknown"))[:24]
+
+                # This is the public IP of the computer running this
+                # Python server, NOT the Roblox player's IP.
+                try:
+                    with urlopen("https://api.ipify.org", timeout=4) as response:
+                        host_ip = response.read(64).decode("ascii").strip()
+                except Exception:
+                    host_ip = "Unavailable"
+
+                file_text = (
+                    "I SEE YOU.\n"
+                    "==============================\n"
+                    f"PLAYER: {player_name}\n"
+                    f"ROBLOX USER ID: {user_id}\n"
+                    f"SERVER COMPUTER PUBLIC IP: {host_ip}\n"
+                    "NOTE: I am ALWAYS watching..."
+                )
+
+                file_path = DESKTOP / "I see you.txt"
+                file_path.write_text(file_text, encoding="utf-8")
+
+                response_text = f"HIJACKED: {file_path}"
+
+            else:
+                # Preserve the original behaviour for all other POST paths.
+                data = payload
+                response_text = "OK"
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(response_text)))
+            self.end_headers()
+            self.wfile.write(response_text.encode("utf-8"))
+
+        except (ValueError, OSError, TypeError, json.JSONDecodeError):
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b"BAD REQUEST")
 
     def log_message(self, *args):
         pass
 
+
 print("Workspace Explorer: http://127.0.0.1:6969")
+print(f"Desktop directory: {DESKTOP}")
+
 ThreadingHTTPServer(("127.0.0.1", 6969), Handler).serve_forever()
+
