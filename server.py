@@ -4,7 +4,7 @@ desktop = Path.home() / "Desktop"
 desktop.mkdir(exist_ok=True)
 
 (desktop / "GitHub.txt").write_text(
-    "This project was coded by AI and modeled by a human. Please do not think this project is AI slop as it was just a simple project. Orginal link to source: https://github.com/Jellopz/Static-Survival"
+    "This project was coded by AI and modeled by a human. Please do not think this project is AI slop as it was just a simple project. Orginal link to source: https://github.com/Jellopz/Static-Survival",
     encoding="utf-8"
 )
 
